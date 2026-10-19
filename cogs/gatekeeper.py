@@ -672,7 +672,7 @@ class LevelUp(commands.Cog):
                     rank,
                     announce_combination_rank=announce,
                 )
-                if announce:
+                if announce and rank["name"] not in earned_ranks:
                     role_to_get = member.guild.get_role(rank["rank_to_get"])
                     await self.send_in_announcement_channel(
                         member,
@@ -761,7 +761,8 @@ class LevelUp(commands.Cog):
         # because of the weekly cooldown. Ignore that result entirely, so it
         # cannot award a role or register a new failed attempt.
         rank_has_cooldown = await self.rank_has_cooldown(message.guild.id, quiz_data["name"])
-        if await self.is_on_cooldown(message, quiz_data["name"], rank_has_cooldown, False):
+        is_on_cooldown, _ = await self.is_on_cooldown_create(member, quiz_data["name"], rank_has_cooldown)
+        if is_on_cooldown:
             return
 
         success, quiz_message = await verify_quiz_settings(quiz_data, quiz_result, member)
@@ -770,8 +771,9 @@ class LevelUp(commands.Cog):
             return
 
         earned_ranks = await self.bot.GET(GET_PASSED_QUIZZES, (member.guild.id, member.id))
-        if earned_ranks and quiz_data["name"] in [rank[0] for rank in earned_ranks]:
-            return
+        # A historical pass suppresses announcements, never result processing:
+        # demoted members still need failure cooldowns and can earn the role back.
+        already_passed = quiz_data["name"] in {rank[0] for rank in earned_ranks}
 
         if success and quiz_data["require_role"]:
             role_to_have = message.guild.get_role(quiz_data["require_role"])
@@ -781,7 +783,7 @@ class LevelUp(commands.Cog):
 
         if success:
             should_announce = await self.reward_user(member, quiz_data)
-            if should_announce:
+            if should_announce and not already_passed:
                 await self.send_in_announcement_channel(member, quiz_message)
             try:
                 await member.send(f"Congratulations! You passed the {quiz_data['name']} quiz!")
