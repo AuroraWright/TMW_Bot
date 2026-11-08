@@ -647,12 +647,14 @@ class LevelUp(commands.Cog):
         else:
             return await self.check_if_combination_rank_earned(
                 member,
+                quiz_data["name"],
                 announce=announce_combination_rank,
             )
 
     async def check_if_combination_rank_earned(
         self,
         member: discord.Member,
+        passed_quiz_name: str,
         *,
         announce: bool = True,
     ):
@@ -661,10 +663,27 @@ class LevelUp(commands.Cog):
             rank_data for rank_data in rank_structure if rank_data["combination_rank"] is True]
         earned_ranks = await self.bot.GET(GET_PASSED_QUIZZES, (member.guild.id, member.id))
         earned_ranks = [rank[0] for rank in earned_ranks]
+
+        # The pass is only redundant (and unannounced) when the member already
+        # holds every combination rank this quiz counts towards. Holding some
+        # lower combination rank must not hide progress towards a higher one.
+        dependent_ranks = [
+            rank for rank in combination_ranks
+            if passed_quiz_name in rank["quizzes_required"]
+        ]
+        is_redundant = bool(dependent_ranks)
+        for rank in dependent_ranks:
+            if not await self.already_owns_higher_or_same_role(rank["rank_to_get"], member):
+                is_redundant = False
+                break
+        if is_redundant:
+            return False
+
         combination_ranks.reverse()
         for rank in combination_ranks:
             if await self.already_owns_higher_or_same_role(rank["rank_to_get"], member):
-                return False
+                # Every remaining (lower) combination rank is owned as well.
+                return True
 
             if all(quiz_name in earned_ranks for quiz_name in rank["quizzes_required"]):
                 await self.reward_user(

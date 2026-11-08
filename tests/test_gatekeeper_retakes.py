@@ -297,6 +297,35 @@ class GatekeeperRetakeTests(unittest.IsolatedAsyncioTestCase):
         )
         self.member.send.assert_awaited_once()
 
+    async def test_component_pass_for_higher_rank_announces_for_lower_combination_holder(
+        self,
+    ):
+        self.set_rank("Prima Idol")
+        await self.finish_quiz("Divine Idol Vocab")
+        self.announcements.send.assert_awaited_once_with(
+            "<@100> has passed the Divine Idol Vocab quiz!"
+        )
+
+    async def test_completing_higher_combination_rank_from_lower_one_announces(self):
+        self.set_rank("Prima Idol")
+        await self.record_pass("GN1")
+        await self.finish_quiz("Divine Idol Vocab")
+        self.assertEqual(
+            [call.args[0] for call in self.announcements.send.await_args_list],
+            [
+                "<@100> is now a Divine Idol!",
+                "<@100> has passed the Divine Idol Vocab quiz!",
+            ],
+        )
+        self.assertIn(
+            self.roles[self.rank("Divine Idol")["rank_to_get"]], self.member.roles
+        )
+
+    async def test_component_pass_below_current_combination_rank_stays_quiet(self):
+        self.set_rank("Divine Idol")
+        await self.finish_quiz("GN2")
+        self.announcements.send.assert_not_awaited()
+
     async def test_failed_attempt_keeps_cooldown_if_user_has_dms_disabled(self):
         await self.record_pass("Immortal Idol")
         self.member.send.side_effect = discord.Forbidden(
